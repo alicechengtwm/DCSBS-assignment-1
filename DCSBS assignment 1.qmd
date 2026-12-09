@@ -14,6 +14,20 @@ editor: visual
 - Work Satisfaction (Outcome)
 
 ```{r}
+coldag <- dagify(
+  WS ~ WL + WFH + I + CR,
+  CR ~ MR + WFH,
+  WFH ~ WL, 
+  I ~ MR + WL, 
+  WL ~ MR,
+  
+  exposure = "WL",
+  outcome = "WS" 
+) 
+ggdag_status(coldag, node_size = 20) + theme_dag() 
+```
+
+```{r}
 set.seed(15)
 N<-1000
 MR <- rnorm(N)
