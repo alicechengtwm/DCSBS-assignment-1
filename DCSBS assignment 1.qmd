@@ -1,0 +1,138 @@
+---
+title: "DCSBS assignment 1"
+format: html
+editor: visual
+---
+
+## Simulate the data
+
+- Management Responsibility
+- Workload (Treatment)
+- Income
+- WFH %
+- Colleague Relationship
+- Work Satisfaction (Outcome)
+
+```{r}
+set.seed(15)
+N<-1000
+MR <- rnorm(N)
+WL <- 10 + 0.5*MR + rnorm(N)
+I <- 3 + 0.3*MR + 0.2*WL + rnorm(N)
+WFH <- 15 - 0.3*WL + rnorm(N)
+CR <- 8 - 0.6*MR - 0.3*WFH + rnorm(N)
+WS <- 2 + 0.6*I -0.4*WL + 0.2*WFH + 0.3*CR + rnorm(N)
+```
+
+```{r}
+summary(MR)
+summary(WL)
+summary(I)
+summary(WFH)
+summary(CR)
+summary(WS)
+```
+
+The absolute value of covariate is between 0.1 to 0.5, not too high or too low.
+
+```{r}
+data <- data.frame(MR, WL, I, WFH, CR, WS)
+round(cor(data),2)
+```
+
+## Dichotomize treatment using median split
+
+```{r}
+data$X <- ifelse(
+  data$WL > median(data$WL),
+  1, 0
+)
+```
+
+```{r}
+# Remove original continuous WL
+data_binary <- data[, c("MR", "I", "WFH", "CR", "WS", "X")]
+```
+
+## Prima facie effect
+
+The average WS of the people who have higher workload is 0.49 lower than the average of those who have lower workload. The result is statistically significant.
+
+```{r}
+PFE <- glm(WS ~ X, data = data_binary)
+summary(PFE)
+```
+
+## TableOne
+
+The SMD of all covariate is larger than 0.1. There're significant imbalance between the two groups.
+
+```{r}
+library(tableone)
+table1 <- CreateTableOne(vars=c("MR", "I", "WFH", "CR"), strata="X", data=data_binary , test=FALSE)
+print(table1, smd=TRUE)
+```
+
+## ANCOVA
+
+After conditioning on MR, the effect of X on outcome is significant. The ACE is -0.46, and SE is 0.08.
+
+```{r}
+ANCOVA <- glm(WS ~ X + MR, data=data_binary)
+summary(ANCOVA)
+```
+
+## Regression
+
+```{r}
+df1 <- subset(data_binary, X==1)
+df0 <- subset(data_binary, X==0)
+
+RG.1 <- glm(WS ~ X + MR, data=df1)
+RG.0 <- glm(WS ~ X + MR, data=df0)
+```
+
+```{r, warning=FALSE}
+RG.est.Y1 <- predict(RG.1, newdata = data_binary)
+RG.est.Y0 <- predict(RG.0, newdata = data_binary)
+t.test(RG.est.Y0, RG.est.Y1, paired = TRUE, alternative = "two.sided")
+```
+
+## Estimate Propensity Score
+
+```{r}
+ps_model <- glm(
+  X ~ MR,
+  data = data_binary,
+  family = binomial()
+)
+
+data_binary$PS <- predict(
+  ps_model,
+  type = "response"
+)
+```
+
+## IPW
+
+The ACE is -0.48, and SD is 0.077. The result is statistically significant.
+
+```{r}
+p_treated <- mean(data_binary$X)
+
+data_binary$SW <- ifelse(
+  data_binary$X == 1,
+  p_treated / data_binary$PS,
+  (1 - p_treated) / (1 - data_binary$PS)
+)
+```
+
+```{r}
+IPW <- glm(
+  WS ~ X,
+  data = data_binary,
+  weights = SW
+)
+
+summary(IPW)
+```
