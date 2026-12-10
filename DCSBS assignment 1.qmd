@@ -3,17 +3,38 @@ title: "DCSBS assignment 1"
 format: html
 editor: visual
 ---
-
-## Simulate the data
-
-- Management Responsibility
-- Workload (Treatment)
-- Income
-- WFH %
-- Colleague Relationship
-- Work Satisfaction (Outcome)
+## Install packages
 
 ```{r}
+install.packages("ggdag")
+install.packages("tableone")
+install.packages("cobalt")
+```
+
+## Variables setting
+
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| **Column**    | **Variable**              | **Description**                                                                        | **High score means**                                     | **Low score means**                    |
++===============+===========================+========================================================================================+==========================================================+========================================+
+| MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| A             | Ambition                  | How strongly the employee strives for career advancement and achievement               | Very ambitious; actively pursues promotion               | Little interest in career advancement  |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| I             | Income                    | The employee's monthly income                                                          | High income                                              | Low income                             |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WFH           | Working from home         | How much of their working time the employee works from home                            | Works from home most of the time                         | Works mostly or always at the office   |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| CR            | Colleague relationships   | The quality of the employee's relationships with colleagues                            | Good, supportive relationships                           | Poor or tense relationships            |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WS (Outcome)  | Work satisfaction         | How satisfied the employee is with their job overall                                   | Very satisfied with the job                              | Dissatisfied with the job              |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+
+## DAG
+```{r}
+library(ggdag)
+
 coldag <- dagify(
   WS ~ WL + WFH + I + CR,
   CR ~ MR + WFH,
@@ -26,7 +47,33 @@ coldag <- dagify(
 ) 
 ggdag_status(coldag, node_size = 20) + theme_dag() 
 ```
+## The paths
 
++------------------------+------------------------------------------+
+|                        |                                          |
++========================+==========================================+
+| Causal paths           | - WL -\> WS                              |
+|                        |                                          |
+|                        | - WL -\> **I** -\> WS                    |
++------------------------+------------------------------------------+
+| Open back-door paths   | - WL \<- **A** -\> WS                    |
+|                        |                                          |
+|                        | - WL \<- **MR** -\> WS                   |
+|                        |                                          |
+|                        | - WL \<- **MR** -\> I -\> WS             |
+|                        |                                          |
+|                        | - WL \<- **MR** -\> CR -\> WS            |
++------------------------+------------------------------------------+
+| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS    |
++------------------------+------------------------------------------+
+| Other non-causal paths | - WL -\> **I** \<- MR -\> WS             |
+|                        |                                          |
+|                        | - WL -\> **I** \<- MR -\> CR -\> WS      |
++------------------------+------------------------------------------+
+
+Based on the rules, we should condition on MR and A, avoiding condition on I and CR.
+
+## SCM
 ```{r}
 set.seed(15)
 N<-1000
@@ -49,14 +96,12 @@ summary(CR)
 summary(WS)
 ```
 
-The absolute value of covariate is between 0.1 to 0.5, not too high or too low.
-
 ```{r}
 data <- data.frame(MR, A, WL, I, WFH, CR, WS)
 round(cor(data),2)
 ```
 
-## Dichotomize treatment using median split
+## Dichotomize exposure using median split
 
 ```{r}
 data$X <- ifelse(
@@ -67,12 +112,10 @@ data$X <- ifelse(
 
 ```{r}
 # Remove original continuous WL
-data_binary <- data[, c("MR", "I", "WFH", "CR", "WS", "X")]
+df <- data[, c("MR", "A", "I", "WFH", "CR", "WS", "X")]
 ```
 
 ## Prima facie effect
-
-The average WS of the people who have higher workload is 0.49 lower than the average of those who have lower workload. The result is statistically significant.
 
 ```{r}
 PFE <- glm(WS ~ X, data = data_binary)
@@ -81,36 +124,33 @@ summary(PFE)
 
 ## TableOne
 
-The SMD of all covariate is larger than 0.1. There're significant imbalance between the two groups.
-
 ```{r}
 library(tableone)
-table1 <- CreateTableOne(vars=c("MR", "I", "WFH", "CR"), strata="X", data=data_binary , test=FALSE)
+
+table1 <- CreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata="X", data=df , test=FALSE)
 print(table1, smd=TRUE)
 ```
 
 ## ANCOVA
 
-After conditioning on MR, the effect of X on outcome is significant. The ACE is -0.46, and SE is 0.08.
-
 ```{r}
-ANCOVA <- glm(WS ~ X + MR, data=data_binary)
+ANCOVA <- glm(WS ~ X + MR + A, data=df)
 summary(ANCOVA)
 ```
 
 ## Regression
 
 ```{r}
-df1 <- subset(data_binary, X==1)
-df0 <- subset(data_binary, X==0)
+df1 <- subset(df, X==1)
+df0 <- subset(df, X==0)
 
-RG.1 <- glm(WS ~ X + MR, data=df1)
-RG.0 <- glm(WS ~ X + MR, data=df0)
+RG.1 <- glm(WS ~ X + MR + A, data=df1)
+RG.0 <- glm(WS ~ X + MR + A, data=df0)
 ```
 
 ```{r, warning=FALSE}
-RG.est.Y1 <- predict(RG.1, newdata = data_binary)
-RG.est.Y0 <- predict(RG.0, newdata = data_binary)
+RG.est.Y1 <- predict(RG.1, newdata = df)
+RG.est.Y0 <- predict(RG.0, newdata = df)
 t.test(RG.est.Y0, RG.est.Y1, paired = TRUE, alternative = "two.sided")
 ```
 
@@ -118,37 +158,49 @@ t.test(RG.est.Y0, RG.est.Y1, paired = TRUE, alternative = "two.sided")
 
 ```{r}
 ps_model <- glm(
-  X ~ MR,
-  data = data_binary,
+  X ~ MR + A,
+  data = df,
   family = binomial()
 )
 
-data_binary$PS <- predict(
+df$PS <- predict(
   ps_model,
   type = "response"
 )
 ```
 
-## IPW
-
-The ACE is -0.48, and SD is 0.077. The result is statistically significant.
-
 ```{r}
-p_treated <- mean(data_binary$X)
+df1 <- subset(df, X==1)
+df0 <- subset(df, X==0)
 
-data_binary$SW <- ifelse(
-  data_binary$X == 1,
-  p_treated / data_binary$PS,
-  (1 - p_treated) / (1 - data_binary$PS)
-)
+# Create histograms, then plot one and add the other: 
+hist0 <- hist(df0$PS, breaks=50, plot=FALSE)
+hist1 <- hist(df1$PS, breaks=50, plot=FALSE)
+
+plot(hist0, col=rgb(0,0,1,1/4), xlim=c(0,1), 
+        xlab="Propensity score", 
+      main="Histogram of propensity scores")  
+
+plot(hist1, col=rgb(1,0,0,1/4), xlim=c(0,1), add=T) 
 ```
+
+## IPW
 
 ```{r}
 IPW <- glm(
   WS ~ X,
-  data = data_binary,
-  weights = SW
+  data = df,
+  weights = weight
 )
 
 summary(IPW)
+```
+
+```{r}
+library(survey)
+weight <- ifelse(df$X==1, 1/(df$PS), 1/(1-df$PS))
+weighteddata <- svydesign(ids = ~ 1, data =df, weights = ~ weight)
+weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata = "X", 
+                      data = weighteddata, test = FALSE)
+print(weightedtable, smd = TRUE)
 ```
