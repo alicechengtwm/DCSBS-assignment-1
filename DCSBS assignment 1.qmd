@@ -3,12 +3,13 @@ title: "DCSBS assignment 1"
 format: html
 editor: visual
 ---
+
 ## Install packages
 
 ```{r}
-install.packages("ggdag")
-install.packages("tableone")
-install.packages("cobalt")
+# install.packages("ggdag")
+# install.packages("tableone")
+# install.packages("cobalt")
 ```
 
 ## Variables setting
@@ -32,67 +33,76 @@ install.packages("cobalt")
 +---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
 
 ## DAG
+
 ```{r}
 library(ggdag)
 
 coldag <- dagify(
-  WS ~ WL + WFH + I + CR,
+  WS ~ WL + WFH + I + CR + A + MR,
   CR ~ MR + WFH,
-  WFH ~ WL, 
   I ~ MR + WL, 
-  WL ~ MR,
+  WL ~ MR + A,
   
   exposure = "WL",
   outcome = "WS" 
 ) 
-ggdag_status(coldag, node_size = 20) + theme_dag() 
+ggdag_status(coldag, node_size = 20) + theme_dag()  
 ```
+
 ## The paths
 
-+------------------------+------------------------------------------+
-|                        |                                          |
-+========================+==========================================+
-| Causal paths           | - WL -\> WS                              |
-|                        |                                          |
-|                        | - WL -\> **I** -\> WS                    |
-+------------------------+------------------------------------------+
-| Open back-door paths   | - WL \<- **A** -\> WS                    |
-|                        |                                          |
-|                        | - WL \<- **MR** -\> WS                   |
-|                        |                                          |
-|                        | - WL \<- **MR** -\> I -\> WS             |
-|                        |                                          |
-|                        | - WL \<- **MR** -\> CR -\> WS            |
-+------------------------+------------------------------------------+
-| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS    |
-+------------------------+------------------------------------------+
-| Other non-causal paths | - WL -\> **I** \<- MR -\> WS             |
-|                        |                                          |
-|                        | - WL -\> **I** \<- MR -\> CR -\> WS      |
-+------------------------+------------------------------------------+
++------------------------+----------------------------------------+
+|                        |                                        |
++========================+========================================+
+| Causal paths           | - WL -\> WS                            |
+|                        |                                        |
+|                        | - WL -\> **I** -\> WS                  |
++------------------------+----------------------------------------+
+| Open back-door paths   | - WL \<- **A** -\> WS                  |
+|                        |                                        |
+|                        | - WL \<- **MR** -\> WS                 |
+|                        |                                        |
+|                        | - WL \<- **MR** -\> I -\> WS           |
+|                        |                                        |
+|                        | - WL \<- **MR** -\> CR -\> WS          |
++------------------------+----------------------------------------+
+| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS  |
++------------------------+----------------------------------------+
+| Other non-causal paths | - WL -\> **I** \<- MR -\> WS           |
+|                        |                                        |
+|                        | - WL -\> **I** \<- MR -\> CR -\> WS    |
++------------------------+----------------------------------------+
 
 Based on the rules, we should condition on MR and A, avoiding condition on I and CR.
 
 ## SCM
+
 ```{r}
 set.seed(15)
-N<-1000
-A <- rnorm(N, 0, 2)
-MR <- rnorm(N)
-WL <- 10 + 0.5*MR + 0.5*A + rnorm(N)
-I <- 3 + 0.3*MR + 0.2*WL + rnorm(N, 0, 2)
-WFH <- rnorm(N)
-CR <- 8 - 0.6*MR - 0.3*WFH + rnorm(N)
-WS <- 2 +  0.6*I -0.4*WL + 0.4*WFH + 0.3*CR + 0.3*A + 0.3*MR + rnorm(N, 0, 2)
+N   <- 1000
+MR  <- rnorm(N)                                       
+A   <- rnorm(N, 0, 2)                                 
+WL  <- 0.3*MR + 0.1*A + rnorm(N)                      
+I   <- 20 + 0.4*MR + 0.3*WL + rnorm(N, 0, 2)                     
+WFH <- rnorm(N, 0 , 0.7)                                       
+CR  <- -0.6*MR - 0.5*WFH + rnorm(N, 0, 2)            
+WS  <- 0.5*I - 0.7*WL + 0.5*WFH + 0.3*CR + 0.2*A + 0.3*MR + rnorm(N) 
 ```
 
 ```{r}
+cat("MR\n")
 summary(MR)
+cat("A\n")
 summary(A)
+cat("WL\n")
 summary(WL)
+cat("I\n")
 summary(I)
+cat("WFH\n")
 summary(WFH)
+cat("CR\n")
 summary(CR)
+cat("WS\n")
 summary(WS)
 ```
 
@@ -118,7 +128,7 @@ df <- data[, c("MR", "A", "I", "WFH", "CR", "WS", "X")]
 ## Prima facie effect
 
 ```{r}
-PFE <- glm(WS ~ X, data = data_binary)
+PFE <- glm(WS ~ X, data = df)
 summary(PFE)
 ```
 
