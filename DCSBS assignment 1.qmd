@@ -10,6 +10,10 @@ editor: visual
 # install.packages("ggdag")
 # install.packages("tableone")
 # install.packages("cobalt")
+library(tidyverse)
+library(pcalg)
+library(ggdag)
+library(qgraph)
 ```
 
 ## Variables setting
@@ -35,8 +39,6 @@ editor: visual
 ## DAG
 
 ```{r}
-library(ggdag)
-
 coldag <- dagify(
   WS ~ WL + WFH + I + CR + A + MR,
   CR ~ MR + WFH,
@@ -51,27 +53,27 @@ ggdag_status(coldag, node_size = 20) + theme_dag()
 
 ## The paths
 
-+------------------------+----------------------------------------+
-|                        |                                        |
-+========================+========================================+
-| Causal paths           | - WL -\> WS                            |
-|                        |                                        |
-|                        | - WL -\> **I** -\> WS                  |
-+------------------------+----------------------------------------+
-| Open back-door paths   | - WL \<- **A** -\> WS                  |
-|                        |                                        |
-|                        | - WL \<- **MR** -\> WS                 |
-|                        |                                        |
-|                        | - WL \<- **MR** -\> I -\> WS           |
-|                        |                                        |
-|                        | - WL \<- **MR** -\> CR -\> WS          |
-+------------------------+----------------------------------------+
-| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS  |
-+------------------------+----------------------------------------+
-| Other non-causal paths | - WL -\> **I** \<- MR -\> WS           |
-|                        |                                        |
-|                        | - WL -\> **I** \<- MR -\> CR -\> WS    |
-+------------------------+----------------------------------------+
++------------------------+---------------------------------------+
+|                        |                                       |
++========================+=======================================+
+| Causal paths           | - WL -\> WS                           |
+|                        |                                       |
+|                        | - WL -\> **I** -\> WS                 |
++------------------------+---------------------------------------+
+| Open back-door paths   | - WL \<- **A** -\> WS                 |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> WS                |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> I -\> WS          |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> CR -\> WS         |
++------------------------+---------------------------------------+
+| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS |
++------------------------+---------------------------------------+
+| Other non-causal paths | - WL -\> **I** \<- MR -\> WS          |
+|                        |                                       |
+|                        | - WL -\> **I** \<- MR -\> CR -\> WS   |
++------------------------+---------------------------------------+
 
 Based on the rules, we should condition on MR and A, avoiding condition on I and CR.
 
@@ -148,6 +150,15 @@ ANCOVA <- glm(WS ~ X + MR + A, data=df)
 summary(ANCOVA)
 ```
 
+## ANCOVA with interactions
+
+Just testing this. Interaction coefficients are not statistically significant, and we know (maybe we should pretend we don't, but it's in the assignment guidance as well) that the relationships between covariates are linear. So, no need to do this - either 'simple' ANCOVA or the regression estimation below are more suitable.
+
+```{r}
+ANCOVA_interaction <- lm(WS ~ X * (MR + A), data = df)
+summary(ANCOVA_interaction)
+```
+
 ## Regression
 
 ```{r}
@@ -194,7 +205,62 @@ plot(hist0, col=rgb(0,0,1,1/4), xlim=c(0,1),
 plot(hist1, col=rgb(1,0,0,1/4), xlim=c(0,1), add=T) 
 ```
 
-## IPW
+## 9. Matching
+
+!!! ASK what happens with replace=TRUE (I know what happens but what are the consequences and how to interpret the output tables)
+
+```{r}
+library(MatchIt)
+matchdat <- matchit(
+  X ~ MR + A,
+  data = df,
+  method = "nearest", 
+  replace=TRUE
+)
+summary(matchdat)
+```
+
+SMDs for both confounders are \>0.1 which means matching was unsuccessful.
+
+```{r}
+#plot(matchdat, type="jitter")
+df.match <- match.data(matchdat)
+table1 <- CreateTableOne(
+  vars = c("MR", "A", "I", "WFH", "CR"),
+  strata = "X",
+  data = df.match,
+  test = FALSE
+)
+print(table1, smd = TRUE)
+```
+
+Result is notably different from IPW (because matching was poor).
+
+```{r}
+t.test(WS ~ X, data = df.match)
+print(t.test(WS ~ X, data = df.match)$estimate[1] - t.test(WS ~ X, data = df.match)$estimate[2])
+```
+
+## 9. IPW - Vilius attempt (following lab guide - only Standard Error differs, I think)
+
+```{r}
+library(survey)
+w <-  if_else(df$X == 1, 
+              1 / df$PS, 
+              1 / (1-df$PS)
+              )
+weighteddata <- svydesign(ids = ~1, data = df, weights = ~w)
+weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata = "X", 
+                                   data = weighteddata, test = FALSE)
+print(weightedtable, smd=TRUE)
+```
+
+```{r}
+IPW_model <- svyglm(WS ~ X, design=weighteddata)
+summary(IPW_model)
+```
+
+## 9. IPW
 
 ```{r}
 IPW <- glm(
@@ -214,3 +280,162 @@ weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata =
                       data = weighteddata, test = FALSE)
 print(weightedtable, smd = TRUE)
 ```
+
+# Part B
+
+**SES (Socioeconomic status)**
+
+- Units: z-score combining income and education
+
+- Interpretation: High values mean high income and education, low values mean low income and education.
+
+**Stress (Chronic stress)**
+
+- Units: questionnaire score (0 to 40)
+
+- Interpretation: High values mean very stressed, low values mean relaxed.
+
+**BMI (Body-mass index)**
+
+- Units: kg/m² relative to height
+
+- Interpretation: High values mean heavy weight relative to height, low values mean light weight.
+
+**Alc (Alcohol intake)**
+
+- Units: alcohol units per week
+
+- Interpretation: High values mean heavy drinking, low values mean little or no drinking.
+
+**Fat (Liver fat)**
+
+- Units: % of liver volume
+
+- Interpretation: High values mean a fatty liver, low values mean little fat in the liver.
+
+**Liver (Liver stiffness)**
+
+- Units: kilopascals (kPa)
+
+- Interpretation: High values mean a stiffer, more scarred liver, low values mean a soft, healthy liver.
+
+**Admit (Hospitalization burden)**
+
+- Units: score from 0 to 20, combining number and length of hospital stays in the past 5 years
+
+- Interpretation: High values mean many hospital stays, low values mean few or none
+
+```{r}
+dd <- read.csv("cirrhosis_data.csv")
+```
+
+### comments:
+
+Interestingly, everything is bidirectional. I think it implies we cannot find colliders (maybe there aren't any). If we raise alpha to 0.5 (crazy big) then some directions appear.
+
+```{r}
+suffStat <- list(C=cor(dd), n=nrow(dd))
+pc1 <- pc(suffStat = suffStat,
+        indepTest = gaussCItest, #because all the variables are continuous
+        p = ncol(dd),
+        alpha = 0.1
+        )
+
+matrix <- as(pc1, "matrix")
+
+layout <- rbind(
+  c(0.0,  2.0),  # SES
+  c(2.5,  1.4),  # Stress
+  c(-1.5, 1.0),  # BMI
+  c(3.7,  0.0),  # Alc
+  c(1.2, -1.0),  # Fat
+  c(-0.5, -0.5), # Liver
+  c(3.5, -0.7)   # Admit
+)
+
+qgraph(t(matrix), 
+       labels = colnames(dd), 
+       title = "CPDAG_qgraph",
+       layout=layout,
+       bidirectional=TRUE
+       )
+t(matrix)
+```
+
+## PCalg on our data (just to test)
+
+!!! Play with alpha = I couldn't recover our original chart. Either edges are missing or directions become wrong:
+
+With alpha 0.2 we have:\
+-10 directed edges, directions are correct.\
+-0 undirected,\
+-2 edges are missing.
+
+If i reduce alpha to 0.05:
+
+-same 10 directed, however WL -\> I flips to incorrect version\
+-0 undirected\
+-2 edges missing.
+
+If i incerase alpha to 0.35:\
+-12 directed (all) but MR -\> flips to incorrect version.\
+-0 undirected but
+
+```{r}
+suffStat2 <- list(C=cor(data[, 1:7]), n=nrow(data[, 1:7]))
+pc2 <- pc(suffStat = suffStat2,
+          indepTest = gaussCItest, #because all the variables are continuous
+          p = ncol(data[, 1:7]),
+          alpha = 0.35
+)
+
+matrix <- as(pc2, "matrix")
+
+layout <- rbind(
+  c(3,  6),  # MR
+  c(5,  0),  # A
+  c(6, 3),  # WL
+  c(6, 6),  # I
+  c(0, 2),  # WFH
+  c(1, 5), # CR
+  c(3, 3)   # WS
+)
+
+qgraph(t(matrix), 
+       labels = colnames(data[, 1:7]), 
+       title = "CPDAG_qgraph",
+       layout=layout,
+       bidirectional=TRUE
+)
+t(matrix)
+
+```
+
+## 
+
+## Manual table1 + mini writeup on covariates to use in slides maybe
+
+## 6. Table one
+
+Yes, there are reasons for concern. All covariates except for Work-from-home (WFH) have SMDs larger than 0.1 which needs to be accounted for. Some of the SMDs are also \>0.3, so linear extrapolation may be problematic (suggests Propensity Score based methods might be more suitable).
+
+```{r}
+vars <- c("MR", "A", "I", "WFH", "CR")
+
+tibble(
+  variable = vars,
+  "X=0 avg" = sapply(vars, function(var) round(mean(df[[var]][df$X==0]), 3)),
+  "X=1 avg" = sapply(vars, function(var) round(mean(df[[var]][df$X==1]), 3)),
+  SMD = sapply(vars, function(var) {
+    x1 <- df[[var]][df$X==1]
+    x0 <- df[[var]][df$X==0]
+    round(abs(mean(x1)-mean(x0)) / sqrt((var(x1)+var(x0))/2), 3)
+  })
+)
+```
+
+## 7. Covariates to condition on
+
+We need to control for confounders, which are MR & A (managerial responsibility and ambition). This closes all the open paths and does not open new ones.
+
+The other paths are kept closed by I & CR (income and colleague relationship), so everything is okay as long as we do not condition on those two.
