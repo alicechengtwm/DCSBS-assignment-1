@@ -18,15 +18,23 @@ library(qgraph)
 
 ## Variables setting
 
-| **Column** | **Variable** | **Description** | **High score means** | **Low score means** |
-|----|----|----|----|----|
-| MR | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
-| A | Ambition | How strongly the employee strives for career advancement and achievement | Very ambitious; actively pursues work | Little interest in hard work |
-| WL (Exposure) | Workload | The amount of work the employee has to handle (tasks, deadlines, hours) | Heavy workload | Light workload |
-| I | Income | The employee's hourly income | High income | Low income |
-| WFH | Working from home | How much of their working time the employee works from home | Works from home most of the time | Works mostly or always at the office |
-| CR | Colleague relationships | The quality of the employee's relationships with colleagues | Good, supportive relationships | Poor or tense relationships |
-| WS (Outcome) | Work satisfaction | How satisfied the employee is with their job overall | Very satisfied with the job | Dissatisfied with the job |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| **Column**    | **Variable**              | **Description**                                                                        | **High score means**                                     | **Low score means**                    |
++===============+===========================+========================================================================================+==========================================================+========================================+
+| MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| A             | Ambition                  | How strongly the employee strives for career advancement and achievement               | Very ambitious; actively pursues work                    | Little interest in hard work           |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| I             | Income                    | The employee's hourly income                                                           | High income                                              | Low income                             |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WFH           | Working from home         | How much of their working time the employee works from home                            | Works from home most of the time                         | Works mostly or always at the office   |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| CR            | Colleague relationships   | The quality of the employee's relationships with colleagues                            | Good, supportive relationships                           | Poor or tense relationships            |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WS (Outcome)  | Work satisfaction         | How satisfied the employee is with their job overall                                   | Very satisfied with the job                              | Dissatisfied with the job              |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
 
 ## DAG
 
@@ -233,6 +241,29 @@ t.test(WS ~ X, data = df.match)
 print(t.test(WS ~ X, data = df.match)$estimate[1] - t.test(WS ~ X, data = df.match)$estimate[2])
 ```
 
+Update
+
+```{r}
+## 9. Matching (estimates ACE1: the effect among the high-workload group)
+library(MatchIt)
+library(survey)
+
+matchdat <- matchit(X ~ MR + A, data = df, method = "nearest", replace = TRUE)
+summary(matchdat)   
+
+df.match <- match.data(matchdat)
+table(df.match$X)  
+
+matchdesign <- svydesign(ids = ~1, data = df.match, weights = ~weights)
+matchtable <- svyCreateTableOne(vars = c("MR", "A", "I", "WFH", "CR"),
+                                strata = "X", data = matchdesign, test = FALSE)
+print(matchtable, smd = TRUE)
+
+
+match_model <- svyglm(WS ~ X, design = matchdesign)
+summary(match_model)   
+```
+
 ## 9. IPW - Vilius attempt (following lab guide - only Standard Error differs, I think)
 
 ```{r}
@@ -271,6 +302,34 @@ weighteddata <- svydesign(ids = ~ 1, data =df, weights = ~ weight)
 weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata = "X", 
                       data = weighteddata, test = FALSE)
 print(weightedtable, smd = TRUE)
+```
+
+## 9. Stratification
+
+```{r}
+
+br <- quantile(df$PS, probs = seq(0, 1, 0.1))
+br
+df$stratum <- cut(df$PS, breaks = br, include.lowest = TRUE)
+
+plot(hist0, col = rgb(0,0,1,1/4), xlim = c(0,1),
+     xlab = "Propensity score", main = "Propensity scores with strata cut points")
+plot(hist1, col = rgb(1,0,0,1/4), xlim = c(0,1), add = TRUE)
+abline(v = br, lty = 2)        
+
+table(df$stratum, df$X)
+
+eff <- sapply(split(df, df$stratum),
+              function(s) mean(s$WS[s$X == 1]) - mean(s$WS[s$X == 0]))
+eff
+
+n_s <- table(df$stratum)
+ACE_strat <- sum(eff * n_s) / sum(n_s)
+ACE_strat                      # -0.923
+
+smd <- function(v, x) (mean(v[x == 1]) - mean(v[x == 0])) /
+  sqrt((var(v[x == 1]) + var(v[x == 0])) / 2)
+sapply(split(df, df$stratum), function(s) c(MR = smd(s$MR, s$X), A = smd(s$A, s$X)))
 ```
 
 # Part B
