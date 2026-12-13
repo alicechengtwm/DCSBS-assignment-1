@@ -18,23 +18,15 @@ library(qgraph)
 
 ## Variables setting
 
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| **Column**    | **Variable**              | **Description**                                                                        | **High score means**                                     | **Low score means**                    |
-+===============+===========================+========================================================================================+==========================================================+========================================+
-| MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| A             | Ambition                  | How strongly the employee strives for career advancement and achievement               | Very ambitious; actively pursues work                    | Little interest in hard work           |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| I             | Income                    | The employee's hourly income                                                           | High income                                              | Low income                             |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| WFH           | Working from home         | How much of their working time the employee works from home                            | Works from home most of the time                         | Works mostly or always at the office   |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| CR            | Colleague relationships   | The quality of the employee's relationships with colleagues                            | Good, supportive relationships                           | Poor or tense relationships            |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| WS (Outcome)  | Work satisfaction         | How satisfied the employee is with their job overall                                   | Very satisfied with the job                              | Dissatisfied with the job              |
-+---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| **Column** | **Variable** | **Description** | **High score means** | **Low score means** |
+|----|----|----|----|----|
+| MR | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
+| A | Ambition | How strongly the employee strives for career advancement and achievement | Very ambitious; actively pursues work | Little interest in hard work |
+| WL (Exposure) | Workload | The amount of work the employee has to handle (tasks, deadlines, hours) | Heavy workload | Light workload |
+| I | Income | The employee's hourly income | High income | Low income |
+| WFH | Working from home | How much of their working time the employee works from home | Works from home most of the time | Works mostly or always at the office |
+| CR | Colleague relationships | The quality of the employee's relationships with colleagues | Good, supportive relationships | Poor or tense relationships |
+| WS (Outcome) | Work satisfaction | How satisfied the employee is with their job overall | Very satisfied with the job | Dissatisfied with the job |
 
 ## DAG
 
