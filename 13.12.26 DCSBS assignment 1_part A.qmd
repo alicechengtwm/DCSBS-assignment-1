@@ -1,0 +1,390 @@
+---
+title: "DCSBS assignment 1"
+format: html
+editor: visual
+---
+
+## Install packages
+
+```{r, echo=FALSE}
+# install.packages("ggdag")
+# install.packages("tableone")
+# install.packages("cobalt")
+library(tidyverse)
+library(pcalg)
+library(ggdag)
+library(qgraph)
+library(survey)
+```
+
+## Variables setting
+
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| **Column**    | **Variable**              | **Description**                                                                        | **High score means**                                     | **Low score means**                    |
++===============+===========================+========================================================================================+==========================================================+========================================+
+| MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| A             | Ambition                  | How strongly the employee is driven to achieve and do well at work                     | Highly driven to achieve                                 | Little drive to achieve                |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| I             | Income                    | The employee's monthly income                                                          | High income                                              | Low income                             |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WFH           | Working from home         | How much of their working time the employee works from home                            | Works from home most of the time                         | Works mostly or always at the office   |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| CR            | Colleague relationships   | The quality of the employee's relationships with colleagues                            | Good, supportive relationships                           | Poor or tense relationships            |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WS (Outcome)  | Work satisfaction         | How satisfied the employee is with their job overall                                   | Very satisfied with the job                              | Dissatisfied with the job              |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+
+## 1. DAG
+
+```{r}
+library(ggdag)
+
+coldag <- dagify(
+  WL ~ MR + A,
+  I ~ MR + WL, 
+  CR ~ MR + WFH,
+  WS ~ MR + A + WL + I + WFH + CR ,
+  
+  exposure = "WL",
+  outcome = "WS",
+  
+  coords = list(x = c(A = 1.5, MR = 1.5, WL = 1, WFH = 2.5, 
+                      CR = 2.5, I = 1.5, WS = 2),
+                y = c(A = 4, MR = 1, WL = 3, WFH = 4, 
+                      CR = 3, I = 2, WS = 3)
+  )
+  
+) 
+
+ggdag_status(coldag, node_size = 20) + theme_dag() 
+```
+
+## The paths
+
++------------------------+---------------------------------------+
+|                        |                                       |
++========================+=======================================+
+| Causal paths           | - WL -\> WS                           |
+|                        |                                       |
+|                        | - WL -\> **I** -\> WS                 |
++------------------------+---------------------------------------+
+| Open back-door paths   | - WL \<- **A** -\> WS                 |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> WS                |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> I -\> WS          |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> CR -\> WS         |
++------------------------+---------------------------------------+
+| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS |
++------------------------+---------------------------------------+
+| Other non-causal paths | - WL -\> **I** \<- MR -\> WS          |
+|                        |                                       |
+|                        | - WL -\> **I** \<- MR -\> CR -\> WS   |
++------------------------+---------------------------------------+
+
+Based on the rules, we should condition on MR and A, avoiding condition on I and CR. (For Q7)
+
+## 2. SCM
+
+```{r}
+set.seed(15)
+N   <- 1000
+MR  <- rnorm(N)                                       
+A   <- rnorm(N, 0, 2)                                 
+WL  <- 0.3*MR + 0.1*A + rnorm(N)                      
+I   <- 20 + 0.4*MR + 0.3*WL + rnorm(N, 0, 2)                     
+WFH <- rnorm(N, 0 , 0.7)                                       
+CR  <- -0.6*MR - 0.5*WFH + rnorm(N, 0, 2)            
+WS  <- 0.5*I - 0.7*WL + 0.5*WFH + 0.3*CR + 0.2*A + 0.3*MR + rnorm(N) 
+```
+
+```{r}
+cat("MR\n")
+summary(MR)
+cat("A\n")
+summary(A)
+cat("WL\n")
+summary(WL)
+cat("I\n")
+summary(I)
+cat("WFH\n")
+summary(WFH)
+cat("CR\n")
+summary(CR)
+cat("WS\n")
+summary(WS)
+```
+
+```{r}
+data <- data.frame(MR, A, WL, I, WFH, CR, WS)
+round(cor(data),2)
+```
+
+## 4. Dichotomize exposure using median split
+
+```{r}
+data$X <- ifelse(
+  data$WL > median(data$WL),
+  1, 0
+)
+```
+
+```{r}
+# Remove original continuous WL
+df <- data[, c("MR", "A", "I", "WFH", "CR", "WS", "X")]
+```
+
+## 5. Prima facie effect
+
+The ACE = -0.7, SD=0.1.
+
+```{r}
+PFE <- glm(WS ~ X, data = df)
+summary(PFE)
+```
+
+## 6. TableOne
+
+The SMD of MR, A, I, CR are larger than 0.1. There's significant imbalance between the two groups. Some actions need to be taken. (some \> 0.3, so propensity score might be preferrable)
+
+```{r}
+library(tableone)
+
+table1 <- CreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata="X", data=df , test=FALSE)
+print(table1, smd=TRUE)
+```
+
+## 8-1. ANCOVA (V)
+
+After conditioning on MR and A, the ACE is -0.97, and SD is 0.11, statistically significant.
+
+```{r}
+ANCOVA <- glm(WS ~ X + MR + A, data=df)
+summary(ANCOVA)
+```
+
+## 8-2. ANCOVA with interactions
+
+Interaction coefficients are not statistically significant. So, no need to do this - either 'simple' ANCOVA or the regression estimation below are more suitable.
+
+Q&A: why not ANCOVA with interactions? it's all linear, so interactions didn't help.
+
+```{r}
+ANCOVA_interaction <- lm(WS ~ X * (MR + A), data = df)
+summary(ANCOVA_interaction)
+```
+
+## 8-3. Regression
+
+Similar results here. The mean difference is 0.97, statistically significant.
+
+Q&A: why not regression? similar results as ANCOVA, for slides we only display ANCOVA (but ANCOVA also provides more information.)
+
+```{r}
+df1 <- subset(df, X==1)
+df0 <- subset(df, X==0)
+
+RG.1 <- glm(WS ~ X + MR + A, data=df1)
+RG.0 <- glm(WS ~ X + MR + A, data=df0)
+```
+
+```{r, warning=FALSE}
+RG.est.Y1 <- predict(RG.1, newdata = df)
+RG.est.Y0 <- predict(RG.0, newdata = df)
+t.test(RG.est.Y0, RG.est.Y1, paired = TRUE, alternative = "two.sided")
+```
+
+## 9. Estimate Propensity Score
+
+```{r}
+ps_model <- glm(
+  X ~ MR + A,
+  data = df,
+  family = binomial()
+)
+
+df$PS <- predict(
+  ps_model,
+  type = "response"
+)
+```
+
+```{r}
+df1 <- subset(df, X==1)
+df0 <- subset(df, X==0)
+
+# Create histograms, then plot one and add the other: 
+hist0 <- hist(df0$PS, breaks=50, plot=FALSE)
+hist1 <- hist(df1$PS, breaks=50, plot=FALSE)
+
+plot(hist0, col=rgb(0,0,1,1/4), xlim=c(0,1), 
+        xlab="Propensity score", 
+      main="Histogram of propensity scores")  
+
+plot(hist1, col=rgb(1,0,0,1/4), xlim=c(0,1), add=T) 
+```
+
+The propensity score of two groups overlap well.
+
+Q&A: what happen if it doesn't overlap well? violate the rule of positivity.
+
+## 9-1. IPW (V)
+
+Similar result as ANCOVA here. The ACE is -0.97, and SD is 0.1, statistically significant.
+
+```{r}
+weight <- ifelse(df$X==1, 1/(df$PS), 1/(1-df$PS))
+
+IPW <- glm(
+  WS ~ X,
+  data = df,
+  weights = weight
+)
+
+summary(IPW)
+```
+
+After IPW, the SMD of MR and A (the confounders) decrease to below 0.1. Income is still above 0.1, but it should be fine since it's not the confounder.
+
+Q&A: Is it ok that Income is higher than 0.1? Yes, because it's not the confounder.
+
+```{r}
+weighteddata <- svydesign(ids = ~ 1, data =df, weights = ~ weight)
+weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata = "X", 
+                      data = weighteddata, test = FALSE)
+print(weightedtable, smd = TRUE)
+```
+
+## 9-2. Matching
+
+!!! ASK what happens with replace=TRUE (I know what happens but what are the consequences and how to interpret the output tables)
+
+```{r}
+library(MatchIt)
+matchdat <- matchit(
+  X ~ MR + A,
+  data = df,
+  method = "nearest", 
+  replace=TRUE
+)
+summary(matchdat)
+```
+
+SMDs for both confounders are \>0.1 which means matching was unsuccessful.
+
+```{r}
+#plot(matchdat, type="jitter")
+df.match <- match.data(matchdat)
+table1 <- CreateTableOne(
+  vars = c("MR", "A", "I", "WFH", "CR"),
+  strata = "X",
+  data = df.match,
+  test = FALSE
+)
+print(table1, smd = TRUE)
+```
+
+Result is notably different from IPW (because matching was poor).
+
+```{r}
+t.test(WS ~ X, data = df.match)
+print(t.test(WS ~ X, data = df.match)$estimate[1] - t.test(WS ~ X, data = df.match)$estimate[2])
+```
+
+## 10. Findings
+
+- Without considering MR and A as confounders, the average work satisfaction of high workload people is 0.7 lower than those with low workload.
+
+- We observe similar results from ANCOVA and IPW. After conditioning on MR and A, the ACE is -0.97.
+
+- Compared the ANCOVA result with the underlying causal structure:
+
+  - Intercepts is about the same.
+
+  - The coefficients of MR and A is a bit different, but they're all positive correlated to WS.
+
+  - WFH and X is not comparable.
+
+MR \<- rnorm(N)\
+A \<- rnorm(N, 0, 2)\
+WL \<- 0.3*MR + 0.1*A + rnorm(N)\
+I \<- 20 + 0.4*MR + 0.3*WL + rnorm(N, 0, 2)\
+WFH \<- rnorm(N, 0 , 0.7)\
+CR \<- -0.6*MR - 0.5*WFH + rnorm(N, 0, 2)\
+WS \<- 0.5*I - 0.7*WL + 0.5*WFH + 0.3*CR + 0.2*A + 0.3*MR + rnorm(N)
+
+from SCM: WS = 10 + 0.155MR + 0.145A + 0.35WFH + e
+
+from ANCOVA: WS = 10.54 - 0.97X + 0.28MR + 0.17A
+
+## PC-algorithm to test our data
+
+```{r}
+pc_data <- data.frame(MR, A, WL, I, WFH, CR, WS)
+suffStat <- list(C = cor(pc_data), n = nrow(pc_data))
+pc_fit1 <- pc(
+  suffStat = suffStat,
+  indepTest = gaussCItest,
+  p = ncol(pc_data),
+  alpha = 0.05
+)
+```
+
+```{r}
+cpdag_mat <- as(pc_fit1, "matrix")
+
+colnames(cpdag_mat) <- colnames(pc_data)
+rownames(cpdag_mat) <- colnames(pc_data)
+
+qgraph(
+  t(cpdag_mat),
+  labels = colnames(pc_data),
+  directed = TRUE
+)
+```
+
+## Slides Collaboration
+
+work on: Google slides?
+
++---------------+-------------------------------------------------------------------+
+| Person        | Content (3 minutes/ each)                                         |
++===============+===================================================================+
+| Vilius        | - Part B                                                          |
++---------------+-------------------------------------------------------------------+
+| Adam          | - Variables definition (explain why ambition is not linked to MR) |
+|               |                                                                   |
+|               | - DAG (exposure, outcome)                                         |
++---------------+-------------------------------------------------------------------+
+| Morgan        | - SCM parameters, correlations of variables                       |
+|               |                                                                   |
+|               | - The causal paths, which variables to condition on               |
+|               |                                                                   |
+|               | - Table One, rules of thumbs                                      |
++---------------+-------------------------------------------------------------------+
+| Alice         | - Prima facie effect                                              |
+|               |                                                                   |
+|               | - method 1                                                        |
+|               |                                                                   |
+|               | - propensity score distribution                                   |
+|               |                                                                   |
+|               | - method 2                                                        |
+|               |                                                                   |
+|               | - comparison of 3 methods, findings                               |
++---------------+-------------------------------------------------------------------+
+
+Tuesday 15:00\~17:00, at BBG-223:
+
+- discuss the findings for part A
+
+- part B: ask TA if alpha = 0.5 is ok?
+
+<!-- -->
+
+- finish slides(include notes)
+
+- prepare presentation rehearsal (within 3 mins)

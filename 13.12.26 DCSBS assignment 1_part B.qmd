@@ -1,0 +1,74 @@
+---
+title: "DCSBS assignment 1 Part B"
+format: html
+editor: visual
+---
+```{r, echo=FALSE}
+# install.packages("ggdag")
+# install.packages("tableone")
+# install.packages("cobalt")
+library(tidyverse)
+library(pcalg)
+library(ggdag)
+library(qgraph)
+```
+
+## Import datasets
+```{r}
+library(readr)
+pc_data <- read_csv("cirrhosis_data.csv")
+summary(pc_data)
+```
+
+```{r}
+round(cor(pc_data),2)
+```
+## PC-algorithm
+
+```{r}
+pc_data <- cirrhosis_data
+suffStat <- list(C = cor(pc_data), n = nrow(pc_data))
+pc_fit1 <- pc(
+  suffStat = suffStat,
+  indepTest = gaussCItest,
+  p = ncol(pc_data),
+  alpha = 0.5. #ask TA is it's ok to be 0.5
+)
+```
+
+```{r}
+cpdag_mat <- as(pc_fit1, "matrix")
+
+colnames(cpdag_mat) <- colnames(pc_data)
+rownames(cpdag_mat) <- colnames(pc_data)
+
+qgraph(
+  t(cpdag_mat),
+  labels = colnames(pc_data),
+  directed = TRUE
+)
+```
+## Possible true DAG
+```{r}
+
+coldag <- dagify(
+  Stress ~ SES,
+  BMI ~ SES + Stress,
+  Alc ~ Stress,
+  Fat ~ Alc +Liver,
+  Liver ~ BMI,
+  Admit ~ Alc + Liver,
+  coords = list(x = c(SES = 0, BMI = 1, Stress = 1, 
+                      Liver = 2, Fat = 2, Alc = 2, Admit =3),
+                y = c(SES = 0, BMI = 1, Stress = -1, 
+                      Liver = 2, Fat = 0, Alc = -2, Admit =0)
+                ) 
+  ) 
+ggdag_status(coldag, node_size = 20) + theme_dag() 
+```
+What we think:
+- Alc can also point to Liver Stiffness
+- BMI can also point to Liver Fat
+- Liver Fat can also lead to Liver Stiffness
+
+
