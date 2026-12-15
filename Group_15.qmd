@@ -1,0 +1,485 @@
+---
+title: "DCSBS assignment 1"
+format: html
+editor: visual
+---
+
+## Install packages
+
+```{r}
+# install.packages("ggdag")
+# install.packages("tableone")
+# install.packages("cobalt")
+library(tidyverse)
+library(pcalg)
+library(ggdag)
+library(qgraph)
+library(survey)
+library(tableone)
+```
+
+## Variables codebook
+
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| **Column**    | **Variable**              | **Description**                                                                        | **High score means**                                     | **Low score means**                    |
++===============+===========================+========================================================================================+==========================================================+========================================+
+| MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| A             | Ambition                  | How strongly the employee strives for career advancement and achievement               | Very ambitious; actively pursues work                    | Little interest in hard work           |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| I             | Income                    | The employee's hourly income                                                           | High income                                              | Low income                             |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WFH           | Working from home         | How much of their working time the employee works from home                            | Works from home most of the time                         | Works mostly or always at the office   |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| CR            | Colleague relationships   | The quality of the employee's relationships with colleagues                            | Good, supportive relationships                           | Poor or tense relationships            |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WS (Outcome)  | Work satisfaction         | How satisfied the employee is with their job overall                                   | Very satisfied with the job                              | Dissatisfied with the job              |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+
+## 1. DAG
+
+We draw the DAG to use it in the presentation.
+
+```{r}
+coldag <- dagify(
+  WS ~ WL + WFH + I + CR + A + MR,
+  CR ~ MR + WFH,
+  I ~ MR + WL, 
+  WL ~ MR + A,
+  
+  exposure = "WL",
+  outcome = "WS", 
+  
+  coords = list(x = c(A = 1.5, MR = 1.5, WL = 1, WFH = 2.5, 
+                      CR = 2.5, I = 1.5, WS = 2),
+                y = c(A = 4, MR = 1, WL = 3, WFH = 4, 
+                      CR = 3, I = 2, WS = 3)
+  )
+) 
+ggdag_status(coldag, node_size = 20) + theme_dag()  
+```
+
+## The paths of different types
+
+We should condition on MR and A (confounders); avoid conditioning on I and CR.
+
++------------------------+---------------------------------------+
+|                        |                                       |
++========================+=======================================+
+| Causal paths           | - WL -\> WS                           |
+|                        |                                       |
+|                        | - WL -\> **I** -\> WS                 |
++------------------------+---------------------------------------+
+| Open back-door paths   | - WL \<- **A** -\> WS                 |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> WS                |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> I -\> WS          |
+|                        |                                       |
+|                        | - WL \<- **MR** -\> CR -\> WS         |
++------------------------+---------------------------------------+
+| Closed back-door paths | - WL \<- MR -\> **CR** \<- WFH -\> WS |
++------------------------+---------------------------------------+
+| Other non-causal paths | - WL -\> **I** \<- MR -\> WS          |
+|                        |                                       |
+|                        | - WL -\> **I** \<- MR -\> CR -\> WS   |
++------------------------+---------------------------------------+
+
+## 2. SCM
+
+We simulate the dataset with the list of coefficients below. The formulas match the DAG and are all linear with normally distributed residuals (*rnorm* function). We experimented with different options until we were satisfied. Income is the only one with non-zero intercept, because we wanted to make the hourly income a somewhat realistic metric. The standard deviation was adjusted for some variables based on our opinion of how varied it is likely to be realistically.
+
+```{r}
+set.seed(15)
+N   <- 1000     # size of the dataset
+MR  <- rnorm(N)                                       
+A   <- rnorm(N, 0, 2)                                 
+WL  <- 0.3*MR + 0.1*A + rnorm(N)                      
+I   <- 20 + 0.4*MR + 0.3*WL + rnorm(N, 0, 2)                     
+WFH <- rnorm(N, 0 , 0.7)                                       
+CR  <- -0.6*MR - 0.5*WFH + rnorm(N, 0, 2)            
+WS  <- 0.5*I - 0.7*WL + 0.5*WFH + 0.3*CR + 0.2*A + 0.3*MR + rnorm(N) 
+```
+
+Just a summary to check the variables for convenience.
+
+```{r}
+cat("MR\n")
+summary(MR)
+cat("A\n")
+summary(A)
+cat("WL\n")
+summary(WL)
+cat("I\n")
+summary(I)
+cat("WFH\n")
+summary(WFH)
+cat("CR\n")
+summary(CR)
+cat("WS\n")
+summary(WS)
+```
+
+## Creating a dataframe and checking correlations
+
+Absolute correlations are between 0.09 and 55 for variables that are related in the DAG. The ones with weak correlations are the ones that are not connected in the DAG.
+
+```{r}
+data <- data.frame(MR, A, WL, I, WFH, CR, WS)
+round(cor(data),2)
+```
+
+## Dichotomize exposure using median split
+
+Units with WL (workload) above the median value get assigned a 1, the ones below get 0. The variable is named X.
+
+```{r}
+data$X <- ifelse(
+  data$WL > median(data$WL),
+  1, 0
+)
+```
+
+Removing the original continuous WL
+
+```{r}
+df <- data[, c("MR", "A", "I", "WFH", "CR", "WS", "X")]
+```
+
+## 5. Prima facie effect
+
+A straightforward regression gives the unconditioned Prima Facie estimate of **-0.7.**
+
+```{r}
+PFE <- glm(WS ~ X, data = df)
+summary(PFE)
+```
+
+## 6. TableOne
+
+We create the table one with a function from '*tableone'* package. By the rule of thumb, **MR**, **A**, **I** and **CR** are imbalanced (SMD \> 0.1).
+
+```{r}
+table1 <- CreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), 
+                         strata="X", 
+                         data=df , 
+                         test=FALSE)
+print(table1, smd=TRUE)
+```
+
+## 7. Which covariates need to be conditioned on
+
+The DAG shows only **MR** and **A** need adjusting. **I** is a mediator caused by **WL**, and **CR** is imbalanced only because of **MR** and does not need separate conditioning.
+
+## 8. ANCOVA
+
+For our first method, we choose ANCOVA. By conditioning on **MR** and **A** we get a different result than that of Prima Facie - a negative **0.97** coefficient (statistically significant).
+
+```{r}
+ANCOVA <- glm(WS ~ X + MR + A, data=df)
+summary(ANCOVA)
+```
+
+## 9.1 Estimate Propensity Score
+
+We estimate the propensity score with a regression aiming to predict X (exposure) with **MR** and **I** (the variables we need to condition on). The propensity scores are then logged into the dataframe under the name *'PS'*.
+
+```{r}
+ps_model <- glm(
+  X ~ MR + A,
+  data = df,
+  family = binomial()
+)
+
+df$PS <- predict(
+  ps_model,
+  type = "response"
+)
+```
+
+The histogram is created to check whether the distributions overlap and do not violate the assumption of positivity.
+
+```{r}
+# firstly we separate the groups
+df1 <- subset(df, X==1)
+df0 <- subset(df, X==0)
+
+# then we create histograms 
+hist0 <- hist(df0$PS, breaks=50, plot=FALSE)
+hist1 <- hist(df1$PS, breaks=50, plot=FALSE)
+
+# then the plots are created
+plot(hist0, col=rgb(0,0,1,1/4), xlim=c(0,1), 
+        xlab="Propensity score", 
+      main="Histogram of propensity scores")  
+
+plot(hist1, col=rgb(1,0,0,1/4), xlim=c(0,1), add=T) 
+
+legend("topright",
+       legend = c("X = 0", "X = 1"),
+       fill = c(rgb(0,0,1,1/4), rgb(1,0,0,1/4)),
+       title = "Exposure group",
+       bty = "n")
+```
+
+## 9.2 IPW
+
+The selected method is IPW. It gets very similar results to ANCOVA (**-0.97**) with a difference of 0.005.
+
+```{r}
+weight <- ifelse(df$X==1, 1/(df$PS), 1/(1-df$PS))
+
+IPW <- glm(
+  WS ~ X,
+  data = df,
+  weights = weight
+)
+
+summary(IPW)
+```
+
+After running the IPW, the SMD of **MR** and **A** (the confounders) has decreased to below 0.1.
+
+Income is still above 0.1, but it is fine since it is mediator and IPW only needs to balance the confounders.
+
+```{r}
+w <-  if_else(df$X == 1, 
+              1 / df$PS, 
+              1 / (1-df$PS)
+              )
+weighteddata <- svydesign(ids = ~1, data = df, weights = ~w)
+weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), 
+                                   strata = "X", 
+                                   data = weighteddata, test = FALSE)
+print(weightedtable, smd=TRUE)
+```
+
+## 10. Findings
+
+The findings are presented during the lab session with explanations added in the notes section of the powerpoint. Here we add a few calculations that we used to compare the estimated effect of X with the true effect of the SCM. Additionally, a few other points are added, summarising the analysis.
+
+#### Comparing against the true effect.
+
+The true effect is -0.55 per unit of workload (when combining the direct effect with the effect via the mediator '**I**'), and the two groups differ by about 1.65 units. So, we multiply these numbers and get the true effect of about **-0.91**, which is not too far from the **-0.97** that ANCOVA and IPW estimated. Assumptions of both methods hold here: the true SCM is linear without interactions, and the propensity scores of the two groups overlap well.
+
+```{r}
+# Direct effect -0.7 + indirect effect 0.15 (passed by I) = -0.55
+true_effect <- -0.7 + 0.3 * 0.5   
+
+#the diff of WL between the groups of X when controlling MR, A: 1.65
+WL_gap <- coef(lm(WL ~ X + MR + A, data = data))["X"] 
+
+benchmark <- true_effect * WL_gap  # -0.91
+benchmark
+```
+
+Without adjusting for **MR** and **A**, high **WL** employees have a **WS** score 0.70 points smaller than the low workload group, because as confounders they hide part of the negative effect that **WL** has on **WS**.
+
+The estimates are not close to −0.55 because dichotomizing the workload means we compare two groups rather than a one-unit increase, and because the high-workload group includes people just above the median as well as people far from it, so the treatment 'comes in several versions' (in a way), which doesn't fit the consistency requirement for 'one version of treatment'.
+
+----------------
+
+----------------
+
+----------------
+
+# Part B
+
+## The code-book from the other group
+
+**SES (Socioeconomic status)**
+
+- Units: z-score combining income and education
+
+- Interpretation: High values mean high income and education, low values mean low income and education.
+
+**Stress (Chronic stress)**
+
+- Units: questionnaire score (0 to 40)
+
+- Interpretation: High values mean very stressed, low values mean relaxed.
+
+**BMI (Body-mass index)**
+
+- Units: kg/m² relative to height
+
+- Interpretation: High values mean heavy weight relative to height, low values mean light weight.
+
+**Alc (Alcohol intake)**
+
+- Units: alcohol units per week
+
+- Interpretation: High values mean heavy drinking, low values mean little or no drinking.
+
+**Fat (Liver fat)**
+
+- Units: % of liver volume
+
+- Interpretation: High values mean a fatty liver, low values mean little fat in the liver.
+
+**Liver (Liver stiffness)**
+
+- Units: kilopascals (kPa)
+
+- Interpretation: High values mean a stiffer, more scarred liver, low values mean a soft, healthy liver.
+
+**Admit (Hospitalization burden)**
+
+- Units: score from 0 to 20, combining number and length of hospital stays in the past 5 years
+
+- Interpretation: High values mean many hospital stays, low values mean few or none
+
+## Importing the data and checking correlations
+
+Correlations are moderate-to-high. All are positive except for socio-economic-status (SES) which has negative correlation with all the other variables.
+
+```{r}
+# we named it 'dd' rather than 'data' in case you will want to run this part separately, otherwise some accidental conflicts could emerge, since 'data' is used in part A. 
+
+dd <- read.csv("cirrhosis_data.csv") 
+round(cor(dd),2)
+```
+
+## CPDAG - initial version
+
+[For full notes please see the notes section of the powerpoint file. Only a shorter version is provided here.]{.underline}
+
+Firstly, we fit the PC-algorithm with relatively standard alpha of 0.1
+
+```{r}
+suffStat <- list(C=cor(dd), n=nrow(dd)) #create the suffStat input variable
+
+pc1 <- pc(suffStat = suffStat,
+        indepTest = gaussCItest, #because all the variables are continuous
+        p = ncol(dd),
+        alpha = 0.1
+        )
+
+matrix <- as(pc1, "matrix")
+
+# this is unnecessary but makes the chart easier to follow
+layout <- rbind(
+  c(0.0,  2.0),  # SES
+  c(2.5,  1.4),  # Stress
+  c(-1.5, 1.0),  # BMI
+  c(3,  0.0),  # Alc
+  c(0.8, 0.5),  # Fat
+  c(-1, -0.4), # Liver
+  c(1.3, -1)   # Admit
+)
+
+# again, unnecessary, but makes presentation easier to follow
+edgemat <- matrix("black", 7, 7)
+edgemat[5,4] <- edgemat[4,5] <- "forestgreen"
+edgemat[5,6] <- edgemat[6,5] <- "forestgreen"
+edgemat[6,7] <- edgemat[7,6] <- "forestgreen"
+edgemat[7,4] <- edgemat[4,7] <- "forestgreen"
+
+
+qgraph(t(matrix),     # importantly, the matrix needs to be transposed for this package
+       labels = colnames(dd), 
+       title = "Alpha = 0.1",
+       layout=layout,
+       bidirectional=TRUE,
+       edge.color = t(edgemat),
+       esize = 4, 
+       vsize = 12,
+       title.cex = 1.5
+       )
+
+```
+
+Separating sets for the "diagonal pairs" in the square (not necessarily the optimal ones but the first that were found. These were used during considerations on issues and potential fixes.
+
+```{r}
+# Alc (4) and Liver (6)
+pc1@sepset[[4]][[6]]
+
+# Fat (5) and Admit (7)
+pc1@sepset[[5]][[7]]
+
+```
+
+The independence tests with the smallest p-values that would add the diagonal to the CP-DAG. These gave slightly more understanding on what to expect as we raise alpha later. They were also useful for the consideration on what's logical in the final DAG.
+
+```{r}
+cat("Alc - Liver:", gaussCItest(4, 6, c(2,5,7), suffStat), "\n")
+cat("Fat - Admit:", gaussCItest(5, 7, c(2,4,6), suffStat))
+```
+
+## CPDAG - adjusted version with alpha = 0.48
+
+Once we increase alpha to 0.48, the conditional independence relationship\
+(Alc ⊥ Liver \| Stress, Fat, Admit) stops holding and an additional edge is added (blue). This creates a collider BMI -\> Liver \<- Alc, and the other directions (black) are propagated from there by avoiding making new colliders or cycles.
+
+```{r}
+pc1 <- pc(suffStat = suffStat,
+          indepTest = gaussCItest, #because all the variables are continuous
+          p = ncol(dd),
+          alpha = 0.48
+)
+
+matrix2 <- as(pc1, "matrix")
+
+# again, unnecessary but makes it nicer
+edgematr <- matrix("black", 7, 7)
+edgematr[1,2] <- edgematr[2,1] <- "red"
+edgematr[1,3] <- edgematr[3,1] <- "red"
+edgematr[2,3] <- edgematr[3,2] <- "red"
+edgematr[2,4] <- edgematr[4,2] <- "red"
+edgematr[6,4] <- edgematr[4,6] <- "blue"
+
+directed_mat <- matrix(TRUE, 7, 7)
+
+# remove arrows from the red edges
+directed_mat[1,2] <- directed_mat[2,1] <- FALSE
+directed_mat[1,3] <- directed_mat[3,1] <- FALSE
+directed_mat[2,3] <- directed_mat[3,2] <- FALSE
+directed_mat[2,4] <- directed_mat[4,2] <- FALSE
+
+# final output
+qgraph(t(matrix2), 
+       labels = colnames(dd), 
+       title = "Alpha = 0.48",
+       layout=layout,
+       bidirectional=TRUE,
+       edge.color = t(edgematr),
+       directed = t(directed_mat),
+       esize = 4,
+       asize = 6,
+       vsize = 12,
+       title.cex = 1.5
+)
+```
+
+We use the framework from one of the labs to draw the Markov equivalence set. We also tested it manually to check whether everything is viable and captures the complete set.
+
+```{r}
+cpdag_mat <- as(pc1,"matrix")
+
+res1 <- pdag2allDags(cpdag_mat)
+
+res1_dags <- list()
+for(i in 1:nrow(res1$dags)){
+  res1_dags[[i]] <- t(matrix(res1$dags[i,],7,7,byrow = TRUE))
+}
+
+par(mfrow = c(2,4))
+for(i in 1:length(res1_dags)){
+  qgraph(res1_dags[[i]], labels = colnames(dd), layout = layout, directed = TRUE, asize = 8, vsize = 15)
+}
+```
+
+This is the DAG variant we selected from the Markov equivalence set.
+
+```{r}
+qgraph(res1_dags[[6]],
+       labels = colnames(dd),
+       layout = layout,
+       directed = TRUE,
+       asize = 6,
+       vsize = 12
+)
+```
