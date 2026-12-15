@@ -17,17 +17,25 @@ library(qgraph)
 library(survey)
 ```
 
-## Variables setting
+## Variables codebook
 
-| **Column** | **Variable** | **Description** | **High score means** | **Low score means** |
-|----|----|----|----|----|
-| MR | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
-| A | Ambition | How strongly the employee is driven to achieve and do well at work | Highly driven to achieve | Little drive to achieve |
-| WL (Exposure) | Workload | The amount of work the employee has to handle (tasks, deadlines, hours) | Heavy workload | Light workload |
-| I | Income | The employee's hourly income, in euros | High income | Low income |
-| WFH | Working from home | How much of their working time the employee works from home | Works from home most of the time | Works mostly or always at the office |
-| CR | Colleague relationships | The quality of the employee's relationships with colleagues | Good, supportive relationships | Poor or tense relationships |
-| WS (Outcome) | Work satisfaction | How satisfied the employee is with their job overall | Very satisfied with the job | Dissatisfied with the job |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| **Column**    | **Variable**              | **Description**                                                                        | **High score means**                                     | **Low score means**                    |
++===============+===========================+========================================================================================+==========================================================+========================================+
+| MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| A             | Ambition                  | How strongly the employee is driven to achieve and do well at work                     | Highly driven to achieve                                 | Little drive to achieve                |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| I             | Income                    | The employee's hourly income, in euros                                                 | High income                                              | Low income                             |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WFH           | Working from home         | How much of their working time the employee works from home                            | Works from home most of the time                         | Works mostly or always at the office   |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| CR            | Colleague relationships   | The quality of the employee's relationships with colleagues                            | Good, supportive relationships                           | Poor or tense relationships            |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
+| WS (Outcome)  | Work satisfaction         | How satisfied the employee is with their job overall                                   | Very satisfied with the job                              | Dissatisfied with the job              |
++---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
 
 ## 1. DAG
 
@@ -161,43 +169,6 @@ ANCOVA <- glm(WS ~ X + MR + A, data=df)
 summary(ANCOVA)
 ```
 
-## 8-2. ANCOVA with interactions
-
-### comment: update a bit for why we dont use ANCOVA with interactions, I was wrong during the meeting, linear model cant explain it cuz liner model also can have interactions.
-
-There is no sign that the effect of X depends on MR or A. Both interaction terms are small and not significant (X:MR 0.006, p = 0.95; X:A −0.044, p = 0.39), and our true SCM contains no interaction terms. The estimate of X is practically the same as in simple ANCOVA (−0.98 vs −0.97), so the extra terms add nothing. Simple ANCOVA is also easier to present. With interactions, the coefficient of X is only the effect for someone with MR = 0 and A = 0, so we would need to centre MR and A to read off the ACE.
-
-```{r}
-ANCOVA_interaction <- lm(WS ~ X * (MR + A), data = df)
-summary(ANCOVA_interaction)
-```
-
-## 8-3. Regression
-
-### comment:
-
-### X might not work inside the group models. In `df1` everyone has X = 1 (and X = 0 in `df0`), so there's nothing for R to estimate, and that's why its coefficient came out as NA.
-
-### It looks like `t.test(RG.est.Y0, RG.est.Y1)` calculates Y0 minus Y1, so the result came out as +0.97 instead of −0.97. To keep it simple, I now use `mean(RG.est.Y1 - RG.est.Y0)`, which gives −0.975.
-
-### I also update some text for why we are not choosing Regression
-
-Regression estimation gives exactly the same estimate as ANCOVA (−0.975). Its advantage is that each group gets its own slopes, which only matters when there are interactions. Our true SCM has none, and the interaction terms were not significant (p = 0.95 and 0.39). ANCOVA gives the SE directly, which is easier to present.
-
-```{r}
-df1 <- subset(df, X==1)
-df0 <- subset(df, X==0)
-
-RG.1 <- glm(WS ~ MR + A, data=df1)
-RG.0 <- glm(WS ~ MR + A, data=df0)
-```
-
-```{r}
-RG.est.Y1 <- predict(RG.1, newdata = df)
-RG.est.Y0 <- predict(RG.0, newdata = df)
-mean(RG.est.Y1 - RG.est.Y0) #−0.975
-```
-
 ## 9. Estimate Propensity Score
 
 ### comment: add table legend for blue and red
@@ -259,39 +230,6 @@ weightedtable <- svyCreateTableOne(vars=c("MR", "A", "I", "WFH", "CR"), strata =
 print(weightedtable, smd = TRUE)
 ```
 
-## 9-2. Matching
-
-### With `replace = TRUE`, some controls are matched more than once, and `match.data()` records this in a `weights` column. I think our Table 1 and `t.test` didn't use these weights, which is probably why the SMDs looked bad and the result seemed so different from IPW.
-
-### I now use the weights through `svydesign` + `svyCreateTableOne` + `svyglm`. The SMDs are 0.01 and 0.03, and the effect is −0.90 (SE 0.15), close to IPW. And also add conclusion and reason why we dont go with Matching
-
-```{r}
-library(MatchIt)
-matchdat <- matchit(
-  X ~ MR + A,
-  data = df,
-  method = "nearest", 
-  replace=TRUE
-)
-summary(matchdat)
-```
-
-```{r}
-df.match <- match.data(matchdat)
-
-matchdesign <- svydesign(ids = ~1, data = df.match, weights = ~weights)
-matchtable <- svyCreateTableOne(vars = c("MR", "A", "I", "WFH", "CR"),
-                                strata = "X", data = matchdesign, test = FALSE)
-print(matchtable, smd = TRUE)
-
-match_model <- svyglm(WS ~ X, design = matchdesign)
-summary(match_model)   
-```
-
-- After weighting, MR and A are balanced (SMD 0.01 and 0.03). Income stays imbalanced (0.21), as expected for a mediator. The estimated effect is −0.90 (SE 0.15), close to IPW (−0.97) and the benchmark (−0.91).
-
-- We do not use matching as our main method because it estimates the ACE1 (the effect among the high-workload group), while ANCOVA, IPW and our benchmark all refer to the ACE, so IPW lets us compare like with like. Also, because controls are reused, matching effectively uses fewer people and gives a larger SE.
-
 ## 10. Findings
 
 ### comment: it might work better to compare the estimated effect of X with the true effect from the SCM, rather than the intercept and the coefficients of MR and A. In ANCOVA, MR and A are only there to adjust for confounding, so their coefficients aren't the causal effects we're estimating and don't need to match the SCM. X can actually be compared: the true effect is −0.55 per unit of workload, and the two groups differ by about 1.65 units, so we would expect an effect of about −0.91. I've written a suggested version below
@@ -313,12 +251,12 @@ WS \<- 0.5*I - 0.7*WL + 0.5*WFH + 0.3*CR + 0.2*A + 0.3*MR + rnorm(N)
   benchmark <- true_effect * WL_gap                       # -0.91
   ```
 
-- Without adjusting for MR and A, high WL employees have a WS score 0.70 points lower than low WL employees. This is closer to 0 than the benchmark(-0.91), as expected from the DAG: MR and A increase both workload and satisfaction, which creates a positive bias that hides part of the negative effect.
+- Without adjusting for MR and A, high WL employees have a WS score 0.70 points lower than low WL employees. This is closer to 0 than the benchmark(-0.91), as expected from the DAG: MR and A increase both workload and satisfaction, which hides part of the negative effect.
 
 - We observe similar results from ANCOVA and IPW. After conditioning on MR and A, the ACE is -0.97, close to the benchmark of −0.91, which lies within both 95% confidence intervals.
 
 - ANCOVA and IPW agree because the assumptions of both methods hold here: the true SCM is linear without interactions, and the propensity scores of the two groups overlap well.
 
-- The estimates are not −0.55 because dichotomizing workload means we compare two groups rather than a one-unit increase, and because the high-workload group includes people just above the median as well as people far above it, so the treatment comes in several versions, which violates the "one version of treatment" requirement of consistency.
+- The estimates are not −0.55 because dichotomizing workload means we compare two groups rather than a one-unit increase, and because the high-workload group includes people just above the median as well as people far from it, so the treatment comes in several versions, which violates the "one version of treatment" requirement of consistency.
 
 - \[Reflect on what you have learned\]: adjusting only for the confounders identified by the DAG (MR and A) removes the bias, whereas the SMDs in Table 1 alone would also have pointed to I and CR, so the DAG, not Table 1, should decide what to adjust for. Matching estimates the ACE1, but because our SCM contains no interactions, the ACE and the ACE1 should be very similar, which is exactly what we found.
