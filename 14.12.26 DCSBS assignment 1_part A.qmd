@@ -6,7 +6,7 @@ editor: visual
 
 ## Install packages
 
-```{r, echo=FALSE}
+```{r, echo=FALSE, warning = FALSE}
 # install.packages("ggdag")
 # install.packages("tableone")
 # install.packages("cobalt")
@@ -18,8 +18,6 @@ library(survey)
 ```
 
 ## Variables setting
-
-### comment: changed income description to match our codebook "The employee's hourly income, in euros"
 
 | **Column** | **Variable** | **Description** | **High score means** | **Low score means** |
 |----|----|----|----|----|
@@ -34,8 +32,6 @@ library(survey)
 ## 1. DAG
 
 ```{r}
-library(ggdag)
-
 coldag <- dagify(
   WL ~ MR + A,
   I ~ MR + WL, 
@@ -118,7 +114,7 @@ data <- data.frame(MR, A, WL, I, WFH, CR, WS)
 round(cor(data),2)
 ```
 
-## 4. Dichotomize exposure using median split
+## 4. Dichotomize exposure using a median split
 
 ```{r}
 data$X <- ifelse(
