@@ -25,7 +25,7 @@ library(tableone)
 +===============+===========================+========================================================================================+==========================================================+========================================+
 | MR            | Management responsibility | The extent to which the employee is responsible for managing people, teams or projects | Substantial managerial responsibility, e.g. leads a team | Little or no managerial responsibility |
 +---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
-| A             | Ambition                  | How strongly the employee strives for career advancement and achievement               | Very ambitious; actively pursues work                    | Little interest in hard work           |
+| A             | Ambition                  | How strongly the employee is driven to achieve and do well at work.                    | Very ambitious; actively pursues work                    | Little interest in hard work           |
 +---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
 | WL (Exposure) | Workload                  | The amount of work the employee has to handle (tasks, deadlines, hours)                | Heavy workload                                           | Light workload                         |
 +---------------+---------------------------+----------------------------------------------------------------------------------------+----------------------------------------------------------+----------------------------------------+
@@ -124,7 +124,7 @@ summary(WS)
 
 ## Creating a dataframe and checking correlations
 
-Absolute correlations are between 0.09 and 55 for variables that are related in the DAG. The ones with weak correlations are the ones that are not connected in the DAG.
+Absolute correlations are between 0.09 and 0.55 for variables that are related in the DAG. The ones with weak correlations are the ones that are not connected in the DAG.
 
 ```{r}
 data <- data.frame(MR, A, WL, I, WFH, CR, WS)
@@ -184,7 +184,7 @@ summary(ANCOVA)
 
 ## 9.1 Estimate Propensity Score
 
-We estimate the propensity score with a regression aiming to predict X (exposure) with **MR** and **I** (the variables we need to condition on). The propensity scores are then logged into the dataframe under the name *'PS'*.
+We estimate the propensity score with a regression aiming to predict X (exposure) with **MR** and **A** (the variables we need to condition on). The propensity scores are then logged into the dataframe under the name *'PS'*.
 
 ```{r}
 ps_model <- glm(
