@@ -124,7 +124,7 @@ summary(WS)
 
 ## Creating a dataframe and checking correlations
 
-Absolute correlations are between 0.09 and 0.55 for variables that are related in the DAG. The ones with weak correlations are the ones that are not connected in the DAG.
+Absolute correlations are between 0.09 and 0.55 for variables that are related in the DAG. Variables not connected in the DAG have correlations close to zero.
 
 ```{r}
 data <- data.frame(MR, A, WL, I, WFH, CR, WS)
